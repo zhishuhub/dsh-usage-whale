@@ -1345,7 +1345,7 @@ try {
   if (initRoleId && initRoleId !== 'default') initRoleUrl = '/dsh-whale/role-image.png?id=' + encodeURIComponent(initRoleId)
 } catch (err) {}
 img.src = initRoleUrl
-img.alt = 'DeepSeek 余额'
+img.alt = '余额'
 img.draggable = false
 
 var menuBtn = document.createElement('button')
@@ -2224,6 +2224,33 @@ resOpenBtn.addEventListener('click', function (e) { e.stopPropagation(); openRes
 rowRes.appendChild(menuLabel('资源管理'))
 rowRes.appendChild(resOpenBtn)
 menuBox.appendChild(rowRes)
+// —— 账户：去充值（打开接的站点的钱包页，没接站点时不显示）+ 收到边上（整只缩到屏幕边，点一下回来） ——
+var rowAccount = menuRow()
+var topupBtn = document.createElement('button')
+topupBtn.type = 'button'
+topupBtn.className = 'dshwv-roleimport'
+topupBtn.textContent = '去充值'
+topupBtn.title = '打开接的站点的钱包页'
+topupBtn.style.display = 'none'
+topupBtn.addEventListener('click', function (e) {
+  e.stopPropagation()
+  var u = siteTopupUrl()
+  if (u) { try { window.open(u, '_blank', 'noopener') } catch (err) {} }
+})
+var tuckBtn = document.createElement('button')
+tuckBtn.type = 'button'
+tuckBtn.className = 'dshwv-roleimport'
+tuckBtn.textContent = '收到边上'
+tuckBtn.title = '整只缩到屏幕边上只露一小截，点一下就回来'
+tuckBtn.addEventListener('click', function (e) { e.stopPropagation(); closeMenu(); setWhaleTucked(true) })
+rowAccount.appendChild(menuLabel('账户'))
+rowAccount.appendChild(topupBtn)
+rowAccount.appendChild(tuckBtn)
+menuBox.appendChild(rowAccount)
+// 接没接站点决定「去充值」显示不显示（余额刷新后调用）
+function syncSiteMenu() {
+  try { topupBtn.style.display = siteTopupUrl() ? '' : 'none' } catch (err) {}
+}
 // —— 用量记录:底部固定动作行由「用量记录 / ‹ 返回」共用(见下方 nav 行) ——
 
 // ===== 用量记录(主菜单内的子界面,不跳新页面)+ “更多消费记录”窗口 =====
@@ -2892,8 +2919,8 @@ function aboutRender() {
     bb.addEventListener('click', function (e) { e.stopPropagation(); fn() })
     acts.appendChild(bb)
   }
-  btn('仓库', function () { aboutOpenLink('https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget') })
-  btn('更新日志', function () { aboutOpenLink('https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget/releases') })
+  btn('仓库', function () { aboutOpenLink('https://github.com/zhishuhub/dsh-usage-whale') })
+  btn('更新日志', function () { aboutOpenLink('https://github.com/zhishuhub/dsh-usage-whale/releases') })
   btn('复制以上全部信息', function () { aboutCopyText(aboutDiagText(aboutData)) }, true)
   el.appendChild(acts)
   el.appendChild(aboutEl('div', 'dshwv-about-note', '点任意一行复制该行；每节标题右侧可整节复制。自检只访问本机两条插件路由（不联网、不耗 token）。前端改动需 Ctrl+F5，宿主改动需重启服务。'))
@@ -4683,6 +4710,8 @@ function apiFmtMoney(v, cur) {
   var c = String(cur || '')
   if (c === 'USD') return '$ ' + n.toFixed(2)
   if (c === 'CNY') return '¥ ' + n.toFixed(2)
+  // 站点货币符号（$、¥、自定义）按站点写法
+  if (c && !/^[A-Z]{3}$/.test(c)) return siteAmountText(n, c)
   return n.toFixed(2) + (c ? ' ' + c : '')
 }
 // 「今日已用」的来源标注（未知就返回空串，调用方不显示括号）
@@ -6156,10 +6185,15 @@ function fillUsagePanel(d) {
   // ① 本机模型费用（所有模型的本地会话估算）
   // 「已观测消费」是 DeepSeek 账户口径（余额观测），已移到 小鲸鱼记账 → DeepSeek（内置）→ 设置 里，
   // 与「余额校正」放在一起，避免在这里被误读成"全模型合计"。
-  var modelTitle = uSectionTitle('本机模型费用', usageMoney(today.modelTotal, 'CNY'))
+  // 接了站点：今天各模型花费来自站点账单（整个账户），货币用站点的
+  var fromSite = d.source === 'site'
+  var modelCurrency = fromSite ? (today.modelCurrency || today.currency || '') : 'CNY'
+  var modelTitle = uSectionTitle(fromSite ? '今日各模型花费' : '本机模型费用', usageMoney(today.modelTotal, modelCurrency))
   // 标题与下方模型列表之间不再画分隔线（列表本身有边框，够了）
   modelTitle.style.borderBottom = 'none'
-  modelTitle.title = '按本机 DSH 会话计算，不按账户余额比例缩放；两者覆盖范围不同。'
+  modelTitle.title = fromSite
+    ? ('数据来自' + ((d.site && d.site.name) || '站点') + '账单，整个账户今天的花费（含其他工具）。')
+    : '按本机 DSH 会话计算，不按账户余额比例缩放；两者覆盖范围不同。'
   wrap.appendChild(modelTitle)
   var todayBox = document.createElement('div')
   todayBox.className = 'dshwv-usage-scroll dshwv-usage-today'
@@ -6171,7 +6205,7 @@ function fillUsagePanel(d) {
       n.title = String(row.model || '未知')
       r.appendChild(n)
       var c = document.createElement('span')
-      c.textContent = usageMoney(row.cost)
+      c.textContent = row.text ? String(row.text) : usageMoney(row.cost, row.currency || modelCurrency)
       r.appendChild(c)
       todayBox.appendChild(r)
     })
@@ -6698,17 +6732,17 @@ function usageTodayKeyStr() {
 function usageRemindDefaultLines(isAlert) {
   if (isAlert) {
     return [
-      { type: 'text', text: '老大~你的DS余额', size: 5, bold: true },
+      { type: 'text', text: '老大~你的余额', size: 5, bold: true },
       { type: 'text', text: '已经不足', size: 5, bold: true, row: 2 },
-      { type: 'text', text: '¥{below}', size: 5, bold: true, rgb: 'rouge', color: '', bgRgb: '', bg: '', row: 2 },
+      { type: 'text', text: '{below}', size: 5, bold: true, rgb: 'rouge', color: '', bgRgb: '', bg: '', row: 2 },
       { type: 'text', text: '啦~', size: 5, bold: true, row: 2 },
       { type: 'image', imgId: 'bimg_money1', size: 6, imgScale: 0.4 },
-      { type: 'link', text: '>> 喂 点 米 <<', url: 'https://platform.deepseek.com/top_up', size: 1, color: '#ffffff', rgb: '', bgRgb: 'indigo', bg: '', bold: true, ul: false },
+      { type: 'link', text: '>> 喂 点 米 <<', url: '{topup}', size: 1, color: '#ffffff', rgb: '', bgRgb: 'indigo', bg: '', bold: true, ul: false },
     ]
   }
   return [
     { type: 'text', text: '老大，今天花销已经超过', size: 6, bold: true, row: 1 },
-    { type: 'text', text: '¥{amount}', size: 7, bold: true, row: 1, rgb: 'rouge', color: '', italic: false, bgRgb: '', bg: '' },
+    { type: 'text', text: '{amount}', size: 7, bold: true, row: 1, rgb: 'rouge', color: '', italic: false, bgRgb: '', bg: '' },
     { type: 'text', text: '啦，再花要变成穷光蛋啦...', size: 6, bold: true, row: 1 },
   ]
 }
@@ -6717,7 +6751,7 @@ function usageRemindDefaultLines(isAlert) {
 function usageTurnCostDefaultLines() {
   return [
     { type: 'text', text: '上一轮对话消耗:', size: 8, bold: true },
-    { type: 'text', text: '¥ {cost}', size: 24, bold: true, color: '#e0433f' },
+    { type: 'text', text: '{cost}', size: 24, bold: true, color: '#e0433f' },
     { type: 'today', size: 2, tpl: '今日已用 {expense_ds}', bold: false, rgb: '', color: '#ffffff', bgRgb: 'indigo', bg: '' },
   ]
 }
@@ -6727,12 +6761,11 @@ function usageTurnCostLines() {
   if (Array.isArray(c.lines) && c.lines.length) return c.lines
   return usageTurnCostDefaultLines()
 }
-// {cost} 的替换值:与旧版一致保留两位小数;缺失/非数一律 '--'
+// {cost} 的替换值:带货币符号（站点账单给了写好的金额就直接用）;缺失/非数一律 '--'
 // (注意 Number(null)===0,所以必须先判空,否则会显示 0.00)
 function usageCostValue(amount) {
-  if (amount === null || amount === undefined || amount === '') return '--'
-  var n = Number(amount)
-  return isFinite(n) ? n.toFixed(2) : '--'
+  if (typeof amount === 'string' && amount && !isFinite(Number(amount))) return amount
+  return siteMoney(amount)
 }
 // 提醒泡泡停留毫秒:autoClose=false 或 ttlSec<=0 → 不自动关闭(0);未设置(旧配置)→ 默认 6500
 function usageRemindTtlMs(cfg) {
@@ -6768,8 +6801,8 @@ function usageWaitLinesOf(cfg, kind) {
 // 占位替换:{below} 余额预警阈值 / {amount} 今日预算阈值 / {cost} 本轮消耗金额
 function usageFillText(txt, below, amount, cost, session) {
   return String(txt || '')
-    .replace(/\{below\}/g, below != null ? String(below) : '')
-    .replace(/\{amount\}/g, amount != null ? String(amount) : '')
+    .replace(/\{below\}/g, below != null ? siteMoney(below) : '')
+    .replace(/\{amount\}/g, amount != null ? siteMoney(amount) : '')
     .replace(/\{cost\}/g, cost != null ? String(cost) : '')
   // v761：{session} = 当前对话名（wait.json 轮询回填；读不到显示「当前对话」；超长截断）
   .replace(/\{session\}/g, session != null ? String(session) : soundSessionLabel())
@@ -7297,12 +7330,125 @@ function usageEvTime(ev) {
     return p2(dd.getHours()) + ':' + p2(dd.getMinutes())
   } catch (err) { return '' }
 }
+// —— 接了站点：用量窗口里的「各模型花费」——
+// 时间（今日 / 近 7 天 / 本月）和范围（整个账户 / 只看 DSH）每次切换都问一次宿主，宿主再问站点；
+// 选择记在本机，下次打开还是上次选的。
+var SITE_USAGE_URL = '/dsh-whale/site-usage.json'
+var siteUsagePick = { range: 'today', scope: 'account' }
+try {
+  var savedPick = JSON.parse(localStorage.getItem('dshw-site-usage-pick') || 'null')
+  if (savedPick && /^(today|7d|month)$/.test(savedPick.range)) siteUsagePick.range = savedPick.range
+  if (savedPick && /^(account|token)$/.test(savedPick.scope)) siteUsagePick.scope = savedPick.scope
+} catch (err) {}
+function siteTokensText(n) {
+  var v = Number(n) || 0
+  if (v >= 1e9) return (v / 1e9).toFixed(1) + 'B'
+  if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M'
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + 'K'
+  return String(Math.round(v))
+}
+function siteUsageSeg(options, current, onPick) {
+  var group = document.createElement('div')
+  group.style.cssText = 'display:inline-flex;gap:4px;flex-wrap:wrap'
+  options.forEach(function (opt) {
+    var b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'dshwv-roleimport'
+    b.textContent = opt[1]
+    b.setAttribute('aria-pressed', opt[0] === current ? 'true' : 'false')
+    if (opt[0] !== current) b.style.cssText = 'background:#fff;color:#203170;box-shadow:inset 0 0 0 1px rgba(32,49,112,.35)'
+    b.addEventListener('click', function (e) { e.stopPropagation(); onPick(opt[0]) })
+    group.appendChild(b)
+  })
+  return group
+}
+function siteUsageBlock() {
+  var box = document.createElement('div')
+  box.style.cssText = 'margin:8px 0 6px;padding-top:8px;border-top:1px solid rgba(32,49,112,.15)'
+  var controls = document.createElement('div')
+  controls.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap'
+  var list = document.createElement('div')
+  list.style.marginTop = '6px'
+  box.appendChild(controls)
+  box.appendChild(list)
+  function pick(key, value) {
+    siteUsagePick[key] = value
+    try { localStorage.setItem('dshw-site-usage-pick', JSON.stringify(siteUsagePick)) } catch (err) {}
+    draw()
+  }
+  function draw() {
+    controls.textContent = ''
+    controls.appendChild(siteUsageSeg([['today', '今日'], ['7d', '近 7 天'], ['month', '本月']], siteUsagePick.range, function (v) { pick('range', v) }))
+    controls.appendChild(siteUsageSeg([['account', '整个账户'], ['token', '只看 DSH']], siteUsagePick.scope, function (v) { pick('scope', v) }))
+    list.textContent = '加载中…'
+    var want = siteUsagePick.range + '|' + siteUsagePick.scope
+    fetch(SITE_USAGE_URL + '?range=' + encodeURIComponent(siteUsagePick.range) + '&scope=' + encodeURIComponent(siteUsagePick.scope), { cache: 'no-store' })
+      .then(function (r) { return r.json() })
+      .then(function (d) {
+        if (want !== siteUsagePick.range + '|' + siteUsagePick.scope) return // 已经切到别的选项
+        list.textContent = ''
+        if (!d || !d.ok) { list.textContent = (d && d.error) ? String(d.error) : '加载失败'; return }
+        var total = d.total || {}
+        var head = document.createElement('div')
+        head.className = 'dshwv-usage-row'
+        var hl = document.createElement('span')
+        hl.style.fontWeight = '600'
+        hl.textContent = '合计 · ' + (Number(total.requests) || 0) + ' 次'
+        var hr = document.createElement('span')
+        hr.style.fontWeight = '600'
+        hr.textContent = String(total.display || '--')
+        head.appendChild(hl)
+        head.appendChild(hr)
+        list.appendChild(head)
+        var models = Array.isArray(d.models) ? d.models : []
+        if (!models.length) {
+          var none = document.createElement('div')
+          none.className = 'dshwv-usage-hint'
+          none.textContent = '这段时间没有花费'
+          list.appendChild(none)
+          return
+        }
+        var sum = Number(total.quota) || 0
+        models.forEach(function (m) {
+          var item = document.createElement('div')
+          item.style.margin = '4px 0'
+          var row = document.createElement('div')
+          row.className = 'dshwv-usage-row'
+          var name = mkScrollCell(String(m.model_name || '未知'), 'dshwv-usage-model', { flex: '1 1 auto', boxSizing: 'border-box' })
+          name.title = String(m.model_name || '未知')
+          var cost = document.createElement('span')
+          cost.textContent = String(m.display || '--')
+          row.appendChild(name)
+          row.appendChild(cost)
+          var pct = sum > 0 ? Math.round((Number(m.quota) || 0) / sum * 100) : 0
+          var bar = document.createElement('div')
+          bar.style.cssText = 'height:4px;border-radius:2px;background:rgba(32,49,112,.12);overflow:hidden;margin:2px 0'
+          var fill = document.createElement('div')
+          fill.style.cssText = 'height:100%;background:#203170;border-radius:2px;width:' + Math.max(2, pct) + '%'
+          bar.appendChild(fill)
+          var hint = document.createElement('div')
+          hint.className = 'dshwv-usage-hint'
+          hint.textContent = (Number(m.requests) || 0) + ' 次 · ' + siteTokensText((Number(m.prompt_tokens) || 0) + (Number(m.completion_tokens) || 0)) + ' Token · 占 ' + pct + '%'
+          item.appendChild(row)
+          item.appendChild(bar)
+          item.appendChild(hint)
+          list.appendChild(item)
+        })
+      })
+      .catch(function () { if (want === siteUsagePick.range + '|' + siteUsagePick.scope) list.textContent = '加载失败' })
+  }
+  draw()
+  return box
+}
 function fillUsageRecordsWindow(d) {
   var card = usageMoreCard
   card.innerHTML = ''
+  // 接了站点：数据是站点账单（近 7 天每天 + 今天各模型 + 这把密钥最近 20 笔），不是本机估算
+  var fromSite = !!(d && d.source === 'site')
+  var siteName = (d && d.site && d.site.name) || '站点'
   var title = document.createElement('div')
   title.className = 'dshwv-usage-wintitle'
-  title.textContent = '消费记录(全部)'
+  title.textContent = fromSite ? ('消费记录 · ' + siteName) : '消费记录(全部)'
   card.appendChild(title)
   var closeBtn = document.createElement('button')
   closeBtn.type = 'button'
@@ -7329,7 +7475,7 @@ function fillUsageRecordsWindow(d) {
   var ov = document.createElement('div')
   ov.className = 'dshwv-usage-oview'
   var ovL = document.createElement('div')
-  ovL.textContent = '全部记录合计'
+  ovL.textContent = fromSite ? '近 7 天合计' : '全部记录合计'
   ov.appendChild(ovL)
   var ovN = document.createElement('div')
   ovN.className = 'dshwv-usage-oview-num'
@@ -7337,11 +7483,13 @@ function fillUsageRecordsWindow(d) {
   ov.appendChild(ovN)
   var ovS = document.createElement('div')
   ovS.className = 'dshwv-usage-hint'
-  ovS.textContent = '共 ' + evAll.length + ' 笔明细' + (maxDay ? ' · 峰值 ' + maxDay.date + ' ' + usageMoney(maxDay.total, maxDay.currency) : '')
+  ovS.textContent = (fromSite ? 'DSH 最近 ' + evAll.length + ' 笔' : '共 ' + evAll.length + ' 笔明细') + (maxDay ? ' · 峰值 ' + maxDay.date + ' ' + usageMoney(maxDay.total, maxDay.currency) : '')
   ov.appendChild(ovS)
   var sourceNote = document.createElement('div')
   sourceNote.className = 'dshwv-usage-hint'
-  sourceNote.textContent = '按各日标注口径汇总；本机模型明细为估算，与账户消费覆盖范围不同。'
+  sourceNote.textContent = fromSite
+    ? ('数据来自' + siteName + '账单，整个账户的花费（含其他工具）；最近几笔只算 DSH。')
+    : '按各日标注口径汇总；本机模型明细为估算，与账户消费覆盖范围不同。'
   ov.appendChild(sourceNote)
   // v776（issue #163）：多记账本（换过 API key）时补一句说明，让旧账本的记录有入口可查
   var bookNote = usageMultiBookNote(allDays, d.today)
@@ -7353,6 +7501,8 @@ function fillUsageRecordsWindow(d) {
     ov.appendChild(bn)
   }
   body.appendChild(ov)
+  // 接了站点：各模型花费，可切 今日 / 近 7 天 / 本月 和 整个账户 / 只看 DSH（数据来自站点账单）
+  if (fromSite) body.appendChild(siteUsageBlock())
   var detailBox = null
   // ② 统计图表(默认折叠,懒渲染)
   usageCollapseBlock(body, '统计图表(近30天 / 模型占比)', false, function (inner) {
@@ -7373,10 +7523,13 @@ function fillUsageRecordsWindow(d) {
         } catch (err) {}
       },
     })
-    var todayAgg = usageAggModels(d.today && d.today.models ? [{ models: d.today.models }] : [])
-    usageRatioRows(inner, '今日模型费用 · 估算', todayAgg, usageMoney((d.today && d.today.modelTotal) || 0))
-    var sevenAgg = usageAggModels(d.days7 || [])
-    usageRatioRows(inner, '近7天模型费用 · 估算', sevenAgg, usageMoney((d.days7 || []).reduce(function (sum, row) { return sum + (Number(row.modelTotal) || 0) }, 0)))
+    // 接了站点时各模型花费在上面那一块（可切时间和范围），这里只留柱状图
+    if (!fromSite) {
+      var todayAgg = usageAggModels(d.today && d.today.models ? [{ models: d.today.models }] : [])
+      usageRatioRows(inner, '今日模型费用 · 估算', todayAgg, usageMoney((d.today && d.today.modelTotal) || 0))
+      var sevenAgg = usageAggModels(d.days7 || [])
+      usageRatioRows(inner, '近7天模型费用 · 估算', sevenAgg, usageMoney((d.days7 || []).reduce(function (sum, row) { return sum + (Number(row.modelTotal) || 0) }, 0)))
+    }
   })
   // ③ 每日与逐条明细(默认折叠;搜索/限量加载)
   detailBox = usageCollapseBlock(body, '每日与逐条明细', false, function (inner) {
@@ -7968,7 +8121,7 @@ function bubbleDefaultFirstModules() {
   return [
     {
       type: "text",
-      text: "DeepSeek 余额",
+      text: "余额",
       size: 8,
       bold: true,
       rgb: "",
@@ -8458,7 +8611,7 @@ var BUBBLE_DEFAULT_ITEMS = [
         "modules":  [
                         {
                             "type":  "text",
-                            "text":  "DeepSeek 余额",
+                            "text":  "余额",
                             "size":  8,
                             "bold":  true,
                             "rgb":  "",
@@ -8482,38 +8635,6 @@ var BUBBLE_DEFAULT_ITEMS = [
                             "size":  4,
                             "color":  "#9fb0d9",
                             "tpl":  "今日已用 {expense_ds}"
-                        },
-                        {
-                            "type":  "peak",
-                            "size":  2,
-                            "peakColor":  "#ffffff",
-                            "offColor":  "#ffffff",
-                            "tpl":  "{status}",
-                            "peakRgb":  "",
-                            "offRgb":  "",
-                            "peakBgRgb":  "rouge",
-                            "peakBg":  "",
-                            "offBgRgb":  "bamboo",
-                            "offBg":  "",
-                            "peakStyle":  "mini",
-                            "bold":  true,
-                            "row":  4,
-                            "fontFamily":  "\"Microsoft YaHei\",sans-serif"
-                        },
-                        {
-                            "type":  "peak",
-                            "size":  4,
-                            "bold":  true,
-                            "peakColor":  "#e0433f",
-                            "offColor":  "#2fa24c",
-                            "peakRgb":  "rouge",
-                            "offRgb":  "bamboo",
-                            "peakStyle":  "count",
-                            "tpl":  "{countdown}",
-                            "row":  4,
-                            "fontFamily":  "",
-                            "italic":  false,
-                            "ul":  true
                         }
                     ]
     },
@@ -13844,7 +13965,7 @@ var textBox = document.createElement('div')
 textBox.className = 'dshwv-text'
 var labelEl = document.createElement('div')
 labelEl.className = 'dshwv-label'
-labelEl.textContent = 'DeepSeek 余额'
+labelEl.textContent = '余额'
 var amountEl = document.createElement('div')
 amountEl.className = 'dshwv-amount'
 var hintEl = document.createElement('div')
@@ -14261,7 +14382,7 @@ function restoreBubbleLines() {
   // 后续 setHint 首次直写分支不碰 opacity → 今日已用整行透明消失。
   labelEl.style.display = ''
   labelEl.className = 'dshwv-label'
-  labelEl.textContent = 'DeepSeek 余额'
+  labelEl.textContent = '余额'
   labelEl.style.color = ''
   labelEl.style.opacity = ''
   amountEl.style.display = ''
@@ -18463,7 +18584,8 @@ function bubbleRowsTo(parentEl, mods) {
       var lmd = blk2 && blk2.mod
       if (!lmd || lmd.type !== 'link') return
       if (!parentEl || parentEl !== textBox) return
-      var u0 = String(lmd.url || '').trim()
+      // {topup} = 接的站点的充值页（钱包页）；没接站点时这个链接不能点
+      var u0 = String(lmd.url || '').trim().replace(/\{topup\}/g, siteTopupUrl())
       if (!/^https?:\/\//i.test(u0)) return
       var lel = blk2.el
       lel.style.cursor = 'pointer'
@@ -18703,6 +18825,7 @@ function bubblePreviewInto(container, mods, widthPx, opts) {
 //  - 正显示第 1 次点击泡泡:不切换内容,仅重置留存计时
 function whaleClick() {
   try {
+    if (whaleTucked) { setWhaleTucked(false); return } // 收在边上时点一下只是回来
     if (!bubbleOn) return
     if (bubbleScene && (bubbleScene.kind === 'cost' || bubbleScene.kind === 'alert')) return // 消耗/预警提醒期间点鲸鱼不动作(点泡泡才关)
     if (!bubbleShown) {
@@ -19027,7 +19150,28 @@ function rightGap() {
 function fmt(balance, currency) {
   var num = Number(balance)
   var fixed = isFinite(num) ? num.toFixed(2) : '--'
-  return currency === 'CNY' ? '¥ ' + fixed : fixed + ' ' + currency
+  if (currency === 'CNY') return '¥ ' + fixed
+  // 接了站点：currency 是站点自己的货币符号（$、¥ 或站长自定义的），点数方式没有符号
+  if (currency === '' || (currency && !/^[A-Z]{3}$/.test(currency))) return isFinite(num) ? siteAmountText(num, currency) : '--'
+  return fixed + ' ' + currency
+}
+// 按站点的写法写金额：有货币符号写两位小数、千位加逗号；没有符号（点数）写整数、不加逗号（和宿主 site.mjs 一致）
+function siteAmountText(num, symbol) {
+  if (!symbol) return String(Math.round(num))
+  var parts = Math.abs(num).toFixed(2).split('.')
+  var whole = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return (num < 0 ? '-' : '') + symbol + whole + '.' + parts[1]
+}
+// 金额按当前余额的货币显示（预警阈值、预算、每轮消耗都用它）
+function siteMoney(n) {
+  if (n === null || n === undefined || n === '') return '--'
+  var num = Number(n)
+  if (!isFinite(num)) return '--'
+  return fmt(num, state.currency === null || state.currency === undefined ? 'CNY' : state.currency)
+}
+// 接的站点的充值页；没接站点返回空
+function siteTopupUrl() {
+  return (state.site && state.site.topupUrl) ? String(state.site.topupUrl) : ''
 }
 function animateAmount(from, to, currency, duration) {
   // 消耗金额泡泡显示期间，余额数字滚动不触碰金额行
@@ -19255,6 +19399,9 @@ function refresh(manual) {
         state.usageLabel = data.usageLabel || '本地估算'
         if (data.stale) state.usageLabel += ' · 余额未刷新'
         state.isPeak = !!data.isPeak
+        // 接的站点（名字、图标、充值页）；没接站点（DeepSeek 官方余额）时为 null
+        state.site = data.site || null
+        syncSiteMenu()
   // v790（用户要求）：菜单底部那行版本小字（宿主下发 versionLabel；老宿主没有就退回 version）
   // v794：宿主现在**成功失败都带** versionLabel ⇒ 余额失败也不会让版号空着
   setVersionLabel(data.versionLabel || data.version)
@@ -19289,6 +19436,8 @@ function refresh(manual) {
       } else {
         state.status = 'error'
         state.message = (data && data.error) ? String(data.error) : '获取失败'
+        // 站点密钥失效时也带着站点信息，好让提示里的充值/配置链接指到对的站
+        if (data && data.site) { state.site = data.site; syncSiteMenu() }
         // v781：把宿主的错误码也打到控制台 —— "只登录客户端读不到余额"这类反馈里，
         //   界面只显示一句人类可读的文案，而 code（NO_KEY / BOTH_FAILED / SHAPE …）才是排查入口。
         try { console.warn('[dsh-whale] 余额读取失败', (data && data.code) || '', state.message) } catch (err) {}
@@ -19869,6 +20018,35 @@ function pressUp() {
   }
   // 时长未知（预热失败/解码异常）→ 交给 pressAudio.onended 兜底（见 playPress）
 }
+// —— 收到边上：整只鲸鱼往离得近的那条边缩进去，只露一小截；点一下回来。状态记在本机 ——
+var whaleTucked = false
+function setWhaleTucked(on) {
+  whaleTucked = !!on
+  try {
+    if (whaleTucked) {
+      // 按鲸鱼图本身算（挂件盒比图宽，图只占其中一角），挪到只露出图的三分之一
+      root.style.translate = ''
+      var pic = img.getBoundingClientRect()
+      var vw = window.innerWidth || document.documentElement.clientWidth || 0
+      var peek = Math.round(pic.width * 0.35)
+      var toRight = pic.left + pic.width / 2 > vw / 2
+      var dx = toRight ? (vw - peek) - pic.left : peek - pic.right
+      root.style.translate = Math.round(dx) + 'px 0'
+      root.style.opacity = '0.85'
+      root.title = '点一下回来'
+      try { hideBubble() } catch (err) {}
+    } else {
+      root.style.translate = ''
+      root.style.opacity = ''
+      root.title = ''
+    }
+  } catch (err) {}
+  try { localStorage.setItem('dshw-tucked', whaleTucked ? '1' : '') } catch (err) {}
+}
+// 上次收在边上的，加载后（位置摆好之后）接着收着
+setTimeout(function () {
+  try { if (localStorage.getItem('dshw-tucked') === '1') setWhaleTucked(true) } catch (err) {}
+}, 1500)
 var menuOpen = false
 var menuClosedAt = 0 // 最近一次关闭菜单的时刻(用于避免"关掉后同一次手势又把它长按打开")
 function toggleMenu() {
@@ -22278,12 +22456,25 @@ function pollWaitState() {
       .catch(function () {})
   } catch (err) {}
 }
+// 接了站点时，每轮金额来自站点账单，比任务结束晚几秒到：用单独的 costSeq 判断「新金额」。
+// 首次拿到时只对齐不弹，免得刷新页面又弹一遍上一轮的金额。
+var lastSiteCostSeq = null
+function pollSiteCost(d) {
+  var cs = Number(d.costSeq)
+  if (!isFinite(cs)) return
+  if (lastSiteCostSeq === null) { lastSiteCostSeq = cs; return }
+  if (cs > lastSiteCostSeq) {
+    lastSiteCostSeq = cs
+    if (d.cost && d.cost.text) showCostBubble(String(d.cost.text))
+  }
+}
 function pollLastTurn() {
   try {
     fetch(LAST_TURN_URL, { cache: 'no-store' })
       .then(function (r) { return r.json() })
       .then(function (d) {
         if (!d || !d.ok || typeof d.seq !== 'number') return
+        pollSiteCost(d)
         if (!lastCostAligned) {
           // 首次拿到数据：以本地记忆的 seq 为基准，只弹比它更新的轮次
           lastCostAligned = true
